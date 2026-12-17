@@ -1,0 +1,309 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Global Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Entity Validation Blueprints
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'walletBalanceCents', 'reservedCents',
+          'version', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'walletBalanceCents', 'reservedCents',
+          'version', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == request.auth.uid && data.uid == userId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.walletBalanceCents is int && data.walletBalanceCents >= 0 && data.walletBalanceCents <= 100000000
+        && data.reservedCents is int && data.reservedCents >= 0 && data.reservedCents <= 100000000
+        && data.version is int && data.version >= 1
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTicket(data, ticketId) {
+      return data.keys().hasAll([
+          'ticketId', 'userId', 'threadId', 'title', 'category', 'priority',
+          'status', 'amountCents', 'summary', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ticketId', 'userId', 'threadId', 'title', 'category', 'priority',
+          'status', 'amountCents', 'summary', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ticketId) && data.ticketId == ticketId
+        && isValidId(data.userId) && data.userId == request.auth.uid
+        && isValidId(data.threadId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.category in ['refund', 'payment', 'subscription', 'dispute', 'adjustment']
+        && data.priority in ['low', 'medium', 'high', 'critical']
+        && data.status in ['open', 'processing', 'interrupted', 'resolved', 'failed']
+        && data.amountCents is int && data.amountCents >= 0 && data.amountCents <= 100000000
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data, txId) {
+      return data.keys().hasAll([
+          'txId', 'userId', 'ticketId', 'threadId', 'idempotencyKey', 'txType',
+          'amountCents', 'currency', 'status', 'currentNode', 'lockOwner',
+          'lockVersion', 'crashPoint', 'errorMessage', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'txId', 'userId', 'ticketId', 'threadId', 'idempotencyKey', 'txType',
+          'amountCents', 'currency', 'status', 'currentNode', 'lockOwner',
+          'lockVersion', 'crashPoint', 'errorMessage', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.txId) && data.txId == txId
+        && isValidId(data.userId) && data.userId == request.auth.uid
+        && isValidId(data.ticketId)
+        && isValidId(data.threadId)
+        && data.idempotencyKey is string && data.idempotencyKey.size() >= 8 && data.idempotencyKey.size() <= 128 && data.idempotencyKey.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.txType in ['debit', 'refund', 'credit']
+        && data.amountCents is int && data.amountCents >= 1 && data.amountCents <= 100000000
+        && data.currency == 'USD'
+        && data.status in ['initiated', 'locked', 'debit_reserved', 'interrupted', 'completed', 'compensated']
+        && data.currentNode in ['intake', 'ticket_raised', 'lock_acquired', 'debit_reserved', 'payment_gateway', 'outbox_committed', 'completed', 'recovered']
+        && data.lockOwner is string && data.lockOwner.size() >= 1 && data.lockOwner.size() <= 128
+        && data.lockVersion is int && data.lockVersion >= 1
+        && data.crashPoint in ['none', 'after_lock', 'after_debit_reserve', 'mid_gateway', 'before_outbox']
+        && data.errorMessage is string && data.errorMessage.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCheckpoint(data, checkpointId) {
+      return data.keys().hasAll([
+          'checkpointId', 'userId', 'threadId', 'txId', 'parentCheckpointId',
+          'node', 'stepIndex', 'status', 'snapshotSummary', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'checkpointId', 'userId', 'threadId', 'txId', 'parentCheckpointId',
+          'node', 'stepIndex', 'status', 'snapshotSummary', 'createdAt'
+        ])
+        && isValidId(data.checkpointId) && data.checkpointId == checkpointId
+        && isValidId(data.userId) && data.userId == request.auth.uid
+        && isValidId(data.threadId)
+        && isValidId(data.txId)
+        && data.parentCheckpointId is string && data.parentCheckpointId.size() <= 128
+        && data.node is string && data.node.size() >= 1 && data.node.size() <= 64
+        && data.stepIndex is int && data.stepIndex >= 0 && data.stepIndex <= 1000
+        && data.status in ['saved', 'interrupted', 'resumed', 'completed']
+        && data.snapshotSummary is string && data.snapshotSummary.size() >= 1 && data.snapshotSummary.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidOutboxEvent(data, eventId) {
+      return data.keys().hasAll([
+          'eventId', 'userId', 'aggregateType', 'aggregateId', 'eventType',
+          'payloadSummary', 'status', 'attempts', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'eventId', 'userId', 'aggregateType', 'aggregateId', 'eventType',
+          'payloadSummary', 'status', 'attempts', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.eventId) && data.eventId == eventId
+        && isValidId(data.userId) && data.userId == request.auth.uid
+        && data.aggregateType in ['transaction', 'ticket']
+        && isValidId(data.aggregateId)
+        && data.eventType in ['PAYMENT_INITIATED', 'PAYMENT_INTERRUPTED', 'PAYMENT_COMPLETED', 'PAYMENT_COMPENSATED', 'TICKET_RESOLVED']
+        && data.payloadSummary is string && data.payloadSummary.size() >= 1 && data.payloadSummary.size() <= 1000
+        && data.status in ['pending', 'processing', 'dispatched', 'dead_letter']
+        && data.attempts is int && data.attempts >= 0 && data.attempts <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data, messageId) {
+      return data.keys().hasAll([
+          'messageId', 'userId', 'threadId', 'role', 'content',
+          'ticketId', 'txId', 'checkpointNode', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'messageId', 'userId', 'threadId', 'role', 'content',
+          'ticketId', 'txId', 'checkpointNode', 'createdAt'
+        ])
+        && isValidId(data.messageId) && data.messageId == messageId
+        && isValidId(data.userId) && data.userId == request.auth.uid
+        && isValidId(data.threadId)
+        && data.role in ['user', 'assistant', 'system']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 4000
+        && data.ticketId is string && data.ticketId.size() <= 128
+        && data.txId is string && data.txId.size() <= 128
+        && data.checkpointNode is string && data.checkpointNode.size() <= 64
+        && data.createdAt is timestamp;
+    }
+
+    // /users/{userId}: Strict PII & Wallet Balance Isolation
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create: if isEmailVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isEmailVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Atomic Wallet Balance / Lock Version Mutation
+          (incoming().diff(existing()).affectedKeys().hasOnly(['walletBalanceCents', 'reservedCents', 'version', 'updatedAt'])
+            && incoming().version == existing().version + 1)
+          ||
+          // Action: Profile Display Name Refresh
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+        );
+      allow delete: if false;
+    }
+
+    // /tickets/{ticketId}
+    match /tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isEmailVerified()
+        && isValidId(ticketId)
+        && isValidTicket(incoming(), ticketId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isEmailVerified()
+        && isValidId(ticketId)
+        && isSignedIn() && existing().userId == request.auth.uid
+        && existing().status != 'resolved'
+        && isValidTicket(incoming(), ticketId)
+        && incoming().ticketId == existing().ticketId
+        && incoming().userId == existing().userId
+        && incoming().threadId == existing().threadId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update Ticket Processing / Resolution Status
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'summary', 'updatedAt'])
+        );
+      allow delete: if false;
+    }
+
+    // /transactions/{txId}
+    match /transactions/{txId} {
+      allow get: if isValidId(txId) && isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isEmailVerified()
+        && isValidId(txId)
+        && isValidTransaction(incoming(), txId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/tickets/$(incoming().ticketId))
+        && getAfter(/databases/$(database)/documents/tickets/$(incoming().ticketId)).data.userId == request.auth.uid;
+      allow update: if isEmailVerified()
+        && isValidId(txId)
+        && isSignedIn() && existing().userId == request.auth.uid
+        && existing().status != 'completed'
+        && existing().status != 'compensated'
+        && isValidTransaction(incoming(), txId)
+        && incoming().txId == existing().txId
+        && incoming().userId == existing().userId
+        && incoming().ticketId == existing().ticketId
+        && incoming().threadId == existing().threadId
+        && incoming().idempotencyKey == existing().idempotencyKey
+        && incoming().txType == existing().txType
+        && incoming().amountCents == existing().amountCents
+        && incoming().currency == existing().currency
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Advance Checkpoint / Lock / Recovery State
+          (incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'currentNode', 'lockOwner', 'lockVersion', 'crashPoint', 'errorMessage', 'updatedAt'
+          ]) && incoming().lockVersion >= existing().lockVersion)
+        );
+      allow delete: if false;
+    }
+
+    // /checkpoints/{checkpointId}
+    match /checkpoints/{checkpointId} {
+      allow get: if isValidId(checkpointId) && isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isEmailVerified()
+        && isValidId(checkpointId)
+        && isValidCheckpoint(incoming(), checkpointId)
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/transactions/$(incoming().txId));
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // /outbox/{eventId}
+    match /outbox/{eventId} {
+      allow get: if isValidId(eventId) && isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isEmailVerified()
+        && isValidId(eventId)
+        && isValidOutboxEvent(incoming(), eventId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isEmailVerified()
+        && isValidId(eventId)
+        && isSignedIn() && existing().userId == request.auth.uid
+        && existing().status != 'dispatched'
+        && isValidOutboxEvent(incoming(), eventId)
+        && incoming().eventId == existing().eventId
+        && incoming().userId == existing().userId
+        && incoming().aggregateType == existing().aggregateType
+        && incoming().aggregateId == existing().aggregateId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Outbox Relay Dispatch / Retry
+          incoming().diff(existing()).affectedKeys().hasOnly(['eventType', 'payloadSummary', 'status', 'attempts', 'updatedAt'])
+        );
+      allow delete: if false;
+    }
+
+    // /chatMessages/{messageId}
+    match /chatMessages/{messageId} {
+      allow get: if isValidId(messageId) && isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isEmailVerified()
+        && isValidId(messageId)
+        && isValidChatMessage(incoming(), messageId)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

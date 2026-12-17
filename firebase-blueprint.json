@@ -1,0 +1,142 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User account wallet state and optimistic concurrency lock version.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "walletBalanceCents": { "type": "integer" },
+        "reservedCents": { "type": "integer" },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "walletBalanceCents", "reservedCents", "version", "createdAt", "updatedAt"]
+    },
+    "Ticket": {
+      "title": "Ticket",
+      "description": "Support or billing ticket raised from an AI chatbot query.",
+      "type": "object",
+      "properties": {
+        "ticketId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "threadId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "enum": ["refund", "payment", "subscription", "dispute", "adjustment"] },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "status": { "type": "string", "enum": ["open", "processing", "interrupted", "resolved", "failed"] },
+        "amountCents": { "type": "integer" },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ticketId", "userId", "threadId", "title", "category", "priority", "status", "amountCents", "summary", "createdAt", "updatedAt"]
+    },
+    "TransactionRecord": {
+      "title": "TransactionRecord",
+      "description": "Idempotent financial transaction tied to a ticket and LangGraph execution thread.",
+      "type": "object",
+      "properties": {
+        "txId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ticketId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "threadId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "idempotencyKey": { "type": "string", "minLength": 8, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "txType": { "type": "string", "enum": ["debit", "refund", "credit"] },
+        "amountCents": { "type": "integer" },
+        "currency": { "type": "string", "enum": ["USD"] },
+        "status": { "type": "string", "enum": ["initiated", "locked", "debit_reserved", "interrupted", "completed", "compensated"] },
+        "currentNode": { "type": "string", "enum": ["intake", "ticket_raised", "lock_acquired", "debit_reserved", "payment_gateway", "outbox_committed", "completed", "recovered"] },
+        "lockOwner": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lockVersion": { "type": "integer" },
+        "crashPoint": { "type": "string", "enum": ["none", "after_lock", "after_debit_reserve", "mid_gateway", "before_outbox"] },
+        "errorMessage": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["txId", "userId", "ticketId", "threadId", "idempotencyKey", "txType", "amountCents", "currency", "status", "currentNode", "lockOwner", "lockVersion", "crashPoint", "errorMessage", "createdAt", "updatedAt"]
+    },
+    "CheckpointEntry": {
+      "title": "CheckpointEntry",
+      "description": "LangGraph state checkpoint persisted per graph step for crash recovery.",
+      "type": "object",
+      "properties": {
+        "checkpointId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "threadId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "txId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentCheckpointId": { "type": "string", "maxLength": 128 },
+        "node": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "stepIndex": { "type": "integer" },
+        "status": { "type": "string", "enum": ["saved", "interrupted", "resumed", "completed"] },
+        "snapshotSummary": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["checkpointId", "userId", "threadId", "txId", "parentCheckpointId", "node", "stepIndex", "status", "snapshotSummary", "createdAt"]
+    },
+    "OutboxEvent": {
+      "title": "OutboxEvent",
+      "description": "Transactional outbox event emitted atomically with ledger mutations.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "aggregateType": { "type": "string", "enum": ["transaction", "ticket"] },
+        "aggregateId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventType": { "type": "string", "enum": ["PAYMENT_INITIATED", "PAYMENT_INTERRUPTED", "PAYMENT_COMPLETED", "PAYMENT_COMPENSATED", "TICKET_RESOLVED"] },
+        "payloadSummary": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["pending", "processing", "dispatched", "dead_letter"] },
+        "attempts": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "userId", "aggregateType", "aggregateId", "eventType", "payloadSummary", "status", "attempts", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Persisted conversational turn linked to a LangGraph thread.",
+      "type": "object",
+      "properties": {
+        "messageId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "threadId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["user", "assistant", "system"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "ticketId": { "type": "string", "maxLength": 128 },
+        "txId": { "type": "string", "maxLength": 128 },
+        "checkpointNode": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messageId", "userId", "threadId", "role", "content", "ticketId", "txId", "checkpointNode", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User wallet profile with optimistic concurrency version."
+    },
+    "/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/Ticket" },
+      "description": "Support tickets raised by AI assistant queries."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/TransactionRecord" },
+      "description": "Idempotent financial transactions tied to tickets."
+    },
+    "/checkpoints/{checkpointId}": {
+      "schema": { "$ref": "#/entities/CheckpointEntry" },
+      "description": "LangGraph state checkpoints per thread and transaction."
+    },
+    "/outbox/{eventId}": {
+      "schema": { "$ref": "#/entities/OutboxEvent" },
+      "description": "Transactional outbox events for guaranteed delivery and crash recovery."
+    },
+    "/chatMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Chat messages associated with LangGraph execution threads."
+    }
+  }
+}

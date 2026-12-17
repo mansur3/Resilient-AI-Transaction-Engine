@@ -1,0 +1,6 @@
+{
+  "name": "LedgerGraph — Resilient AI Transaction & Checkpoint Console",
+  "description": "Fault-tolerant AI support and payment transaction platform with LangGraph checkpointing, distributed locking, idempotency keys, and transactional outbox recovery.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
